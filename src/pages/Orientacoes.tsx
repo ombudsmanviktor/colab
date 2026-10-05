@@ -1034,19 +1034,16 @@ export function OrientacoesPage() {
                               <Badge className={`${CURSO_COLORS[o.curso] ?? 'bg-gray-100 text-gray-700'} border-0 text-xs`}>
                                 {o.curso}
                               </Badge>
-                              {needsQualificacao(o.curso) && o.exame_qualificacao && (
-                                <Badge className="bg-emerald-100 text-emerald-700 border-0 text-xs">
-                                  Qualificado(a)
-                                </Badge>
-                              )}
                               {(o.curso === 'Mestrado' || o.curso === 'Doutorado') && o.data_inicio_orientacao && (() => {
                                 const p = calcPrazosOrientacao(o.curso, o.data_inicio_orientacao)
-                                const qualColor: PillColor = o.exame_qualificacao ? 'gray' : p.qualColor
                                 return (
                                   <>
-                                    <span className={`inline-flex items-center text-xs px-2 py-0.5 rounded-full font-medium ${PILL_CLASSES[qualColor]}`}>
-                                      Qual: {fmtDate(p.qualDate)}
-                                    </span>
+                                    {o.exame_qualificacao
+                                      ? <Badge className="bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400 border-0 text-xs">Qualificado(a)</Badge>
+                                      : <span className={`inline-flex items-center text-xs px-2 py-0.5 rounded-full font-medium ${PILL_CLASSES[p.qualColor]}`}>
+                                          Qual: {fmtDate(p.qualDate)}
+                                        </span>
+                                    }
                                     <span className={`inline-flex items-center text-xs px-2 py-0.5 rounded-full font-medium ${PILL_CLASSES[p.defColor]}`}>
                                       Defesa: {fmtDate(p.defDate)}
                                     </span>
@@ -1512,12 +1509,16 @@ export function OrientacoesPage() {
                   <Label className="text-xs text-gray-500 dark:text-gray-400">Prazos calculados automaticamente</Label>
                   {(() => {
                     const p = calcPrazosOrientacao(form.curso, form.data_inicio_orientacao)
-                    const qualColor: PillColor = form.exame_qualificacao ? 'gray' : p.qualColor
                     return (
                       <div className="flex gap-2 flex-wrap">
-                        <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium ${PILL_CLASSES[qualColor]}`}>
-                          Qualificação: {fmtDate(p.qualDate)}
-                        </span>
+                        {form.exame_qualificacao
+                          ? <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400">
+                              Qualificado(a)
+                            </span>
+                          : <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium ${PILL_CLASSES[p.qualColor]}`}>
+                              Qualificação: {fmtDate(p.qualDate)}
+                            </span>
+                        }
                         <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium ${PILL_CLASSES[p.defColor]}`}>
                           Defesa: {fmtDate(p.defDate)}
                         </span>
