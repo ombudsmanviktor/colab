@@ -58,7 +58,7 @@ export default function App() {
                 <Route path="orientacoes" element={<OrientacoesPage />} />
                 <Route path="producoes-recentes" element={<ProducoesRecentes />} />
                 <Route path="linha-do-tempo" element={<LinhaDoTempoPage />} />
-                <Route path="wiki" element={<WikiPage />} />
+                <Route path="wiki/:entryId?" element={<WikiPage />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
               <Route path="/" element={<Navigate to="/app/visao-geral" replace />} />

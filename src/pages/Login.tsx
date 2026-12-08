@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { Eye, EyeOff, Mail, Lock, Github, GitBranch, FlaskConical, Sun, Moon } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -31,6 +31,8 @@ const AppLogo = () => (
 export function Login() {
   const { signIn, signInDemo, session } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const redirectTo: string = location.state?.from ?? '/app/visao-geral'
   const { isDark, toggle } = useTheme()
 
   const [appConfig, setAppConfig] = useState<AppRepoConfig | null>(null)
@@ -45,8 +47,8 @@ export function Login() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (session) navigate('/app/visao-geral', { replace: true })
-  }, [session, navigate])
+    if (session) navigate(redirectTo, { replace: true })
+  }, [session, navigate, redirectTo])
 
   useEffect(() => {
     loadStaticConfig().then(cfg => {
@@ -114,7 +116,7 @@ export function Login() {
       return
     }
 
-    navigate('/app/visao-geral', { replace: true })
+    navigate(redirectTo, { replace: true })
   }
 
   return (
@@ -252,7 +254,7 @@ export function Login() {
             className="w-full gap-2 text-amber-700 border-amber-200 hover:bg-amber-50 dark:text-amber-400 dark:border-amber-800 dark:hover:bg-amber-950/30"
             onClick={() => {
               signInDemo()
-              navigate('/app/visao-geral', { replace: true })
+              navigate(redirectTo, { replace: true })
             }}
           >
             <FlaskConical className="w-4 h-4" />

@@ -1,11 +1,13 @@
 import { useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookText, Plus, Trash2, Edit2, X, Link2, ImagePlus,
   Bold, Italic, Strikethrough, Heading1, Heading2, Heading3,
   List, ListOrdered, Quote, Code, Minus, Download, Upload,
   Search, ChevronLeft, FilePlus, GripVertical, History,
-  Settings, ChevronUp, ChevronDown, FolderPlus, Hash, Layers,
+  Settings, ChevronUp, ChevronDown, FolderPlus, Hash, Layers, ZoomIn,
 } from 'lucide-react'
 import { DragDropContext, Droppable, Draggable, type DropResult } from '@hello-pangea/dnd'
 import ReactMarkdown from 'react-markdown'
@@ -209,7 +211,63 @@ function canvasToPng(src: string): Promise<string> {
   })
 }
 
+function ImageLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  const [zoomWidth, setZoomWidth] = useState<number | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  function toggleZoom(e: React.MouseEvent<HTMLImageElement>) {
+    e.stopPropagation()
+    if (zoomWidth) { setZoomWidth(null); return }
+    const img = e.currentTarget
+    const rect = img.getBoundingClientRect()
+    const fx = (e.clientX - rect.left) / rect.width
+    const fy = (e.clientY - rect.top) / rect.height
+    setZoomWidth(Math.max(img.naturalWidth, rect.width * 2))
+    requestAnimationFrame(() => {
+      const box = scrollRef.current
+      if (!box) return
+      box.scrollLeft = fx * img.offsetWidth - box.clientWidth / 2
+      box.scrollTop = fy * img.offsetHeight - box.clientHeight / 2
+    })
+  }
+
+  // Portal events still bubble to React ancestors (e.g. a linked image), so stop them here
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt || 'Imagem ampliada'}
+      className="fixed inset-0 z-[100] bg-black/90"
+      onClick={e => { e.preventDefault(); e.stopPropagation(); onClose() }}
+    >
+      <div ref={scrollRef} className="w-full h-full overflow-auto">
+        <div className="flex min-w-full min-h-full w-max p-4">
+          <img
+            src={src}
+            alt={alt}
+            onClick={toggleZoom}
+            style={zoomWidth ? { width: zoomWidth, maxWidth: 'none' } : undefined}
+            className={`m-auto ${zoomWidth ? 'cursor-zoom-out' : 'max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] cursor-zoom-in'}`}
+          />
+        </div>
+      </div>
+      <button type="button" autoFocus title="Fechar (Esc)"
+        className="absolute top-3 right-3 p-2 rounded-full bg-black/60 hover:bg-black/80 text-white">
+        <X className="w-5 h-5" />
+      </button>
+    </div>,
+    document.body
+  )
+}
+
 function WikiImage({ src, alt }: { src?: string; alt?: string }) {
+  const [zoomed, setZoomed] = useState(false)
   const info = src ? parseDataUri(src) : null
   const baseName = (alt ?? 'imagem').replace(/\.[^.]+$/, '')
 
@@ -234,8 +292,16 @@ function WikiImage({ src, alt }: { src?: string; alt?: string }) {
 
   return (
     <span className="relative block group my-3">
-      <img src={src ?? ''} alt={alt ?? ''} className="max-w-full rounded-lg shadow-sm" />
+      <img
+        src={src ?? ''}
+        alt={alt ?? ''}
+        onClick={e => { e.preventDefault(); setZoomed(true) }}
+        className="max-w-full rounded-lg shadow-sm cursor-zoom-in"
+      />
       <span className="absolute top-2 right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto">
+        <button type="button" onClick={() => setZoomed(true)} title="Ampliar imagem" className={btnCls}>
+          <ZoomIn className="w-3 h-3" /> Ampliar
+        </button>
         {info && info.ext !== 'png' && (
           <button type="button" onClick={downloadPng} title="Baixar como PNG" className={btnCls}>
             <Download className="w-3 h-3" /> PNG
@@ -245,6 +311,7 @@ function WikiImage({ src, alt }: { src?: string; alt?: string }) {
           <Download className="w-3 h-3" /> {info?.label ?? 'Baixar'}
         </button>
       </span>
+      {zoomed && src && <ImageLightbox src={src} alt={alt ?? ''} onClose={() => setZoomed(false)} />}
     </span>
   )
 }
@@ -870,12 +937,13 @@ const wikiHeadingComponents = {
 
 // ─── Wiki Viewer ──────────────────────────────────────────────────────────
 
-function WikiViewer({ entry, onEdit, onDelete, onRestore, onNavigate }: {
+function WikiViewer({ entry, onEdit, onDelete, onRestore, onNavigate, onCopyLink }: {
   entry: WikiEntry
   onEdit: () => void
   onDelete: () => void
   onRestore: (updated: WikiEntry) => void
   onNavigate: (id: string) => void
+  onCopyLink: () => void
 }) {
   const [showHistory, setShowHistory] = useState(false)
   const headings = extractHeadings(entry.content)
@@ -913,6 +981,10 @@ function WikiViewer({ entry, onEdit, onDelete, onRestore, onNavigate }: {
             Histórico
           </button>
           <div className="flex items-center gap-1">
+            <button onClick={onCopyLink} title="Copiar link desta entrada"
+              className="p-1.5 rounded hover:bg-amber-50 dark:hover:bg-amber-900/30 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors">
+              <Link2 className="w-4 h-4" />
+            </button>
             <button onClick={handleExport} title="Exportar como .md"
               className="p-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
               <Download className="w-4 h-4" />
@@ -1210,6 +1282,15 @@ function SectionsDialog({ sections, onClose, onSave }: {
 
 // ─── Page ─────────────────────────────────────────────────────────────────
 
+function CopyLinkButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} title="Copiar link desta entrada"
+      className="p-1.5 mr-1 flex-shrink-0 rounded text-gray-400 hover:text-amber-600 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity">
+      <Link2 className="w-3.5 h-3.5" />
+    </button>
+  )
+}
+
 export function WikiPage() {
   const { session } = useAuth()
   const queryClient = useQueryClient()
@@ -1225,10 +1306,15 @@ export function WikiPage() {
     queryFn: loadWikiSections,
   })
 
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const { entryId } = useParams()
+  const navigate = useNavigate()
+  const selectedId = entryId ?? null
+  const setSelectedId = (id: string | null, replace = false) =>
+    navigate(id ? `/app/wiki/${id}` : '/app/wiki', { replace })
   const [editingId, setEditingId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [showMobileEntry, setShowMobileEntry] = useState(false)
+  const [showMobileEntry, setShowMobileEntry] = useState(!!entryId)
+  useEffect(() => { if (entryId) setShowMobileEntry(true) }, [entryId])
   const [showSections, setShowSections] = useState(false)
   const importRef = useRef<HTMLInputElement>(null)
 
@@ -1245,13 +1331,23 @@ export function WikiPage() {
   )
 
   const selected = entries.find(e => e.id === selectedId) ?? null
-  const isEditing = editingId !== null
+  const isEditing = editingId !== null && editingId === selectedId
   const editingEntry = entries.find(e => e.id === editingId) ?? null
 
   function selectEntry(id: string) {
     setSelectedId(id)
     setEditingId(null)
     setShowMobileEntry(true)
+  }
+
+  async function copyPermalink(id: string) {
+    const url = `${window.location.origin}${window.location.pathname}#/app/wiki/${id}`
+    try {
+      await navigator.clipboard.writeText(url)
+      toast({ title: 'Link copiado' })
+    } catch {
+      window.prompt('Copie o link desta entrada:', url)
+    }
   }
 
   async function handleSaveSections(updated: WikiSection[]) {
@@ -1322,7 +1418,7 @@ export function WikiPage() {
       await Promise.all(children.map(c => deleteWikiEntry(c.id)))
       const idsToRemove = new Set([id, ...children.map(c => c.id)])
       queryClient.setQueryData(['wiki'], (prev: WikiEntry[] = []) => prev.filter(e => !idsToRemove.has(e.id)))
-      if (selectedId && idsToRemove.has(selectedId)) { setSelectedId(null); setShowMobileEntry(false) }
+      if (selectedId && idsToRemove.has(selectedId)) { setSelectedId(null, true); setShowMobileEntry(false) }
       toast({ title: children.length > 0 ? `Entrada e ${children.length} subentrada(s) removidas` : 'Entrada removida' })
       if (entry) logActivity({ actor: session?.email ?? '', module: 'Wiki', action: 'delete', description: `${session?.email} removeu a entrada "${entry.title}" do Wiki` })
     } catch {
@@ -1335,7 +1431,7 @@ export function WikiPage() {
     const isNew = entry && !entry.content && entry.title === 'Nova entrada'
     if (isNew) {
       queryClient.setQueryData(['wiki'], (prev: WikiEntry[] = []) => prev.filter(e => e.id !== id))
-      setSelectedId(null)
+      setSelectedId(null, true)
       setShowMobileEntry(false)
     }
     setEditingId(null)
@@ -1525,10 +1621,6 @@ export function WikiPage() {
                 className="p-1.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600 transition-colors">
                 <Upload className="w-3.5 h-3.5" />
               </button>
-              <button onClick={() => handleNew()} title="Nova entrada"
-                className="p-1.5 rounded hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-500 hover:text-amber-700 transition-colors">
-                <FilePlus className="w-3.5 h-3.5" />
-              </button>
             </div>
             <input ref={importRef} type="file" accept=".md" className="hidden" onChange={handleImport} />
           </div>
@@ -1549,6 +1641,13 @@ export function WikiPage() {
                 </button>
               )}
             </div>
+          </div>
+
+          <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
+            <button onClick={() => handleNew()}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-colors">
+              <Plus className="w-4 h-4" /> Nova entrada
+            </button>
           </div>
 
           {/* Fixed: Índice (ToC) entry — always at top, never draggable */}
@@ -1603,7 +1702,7 @@ export function WikiPage() {
                                 <div
                                   ref={prov.innerRef}
                                   {...prov.draggableProps}
-                                  className={`flex items-center border-l-2 transition-colors rounded-r ${
+                                  className={`group flex items-center border-l-2 transition-colors rounded-r ${
                                     snap.combineTargetFor
                                       ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 ring-1 ring-inset ring-amber-300 dark:ring-amber-700'
                                       : selectedId === entry.id
@@ -1622,7 +1721,7 @@ export function WikiPage() {
                                   </div>
                                   <button
                                     onClick={() => selectEntry(entry.id)}
-                                    className="flex-1 text-left py-2 pr-4 min-w-0"
+                                    className="flex-1 text-left py-2 pr-1 min-w-0"
                                   >
                                     <p className={`truncate font-medium ${entry.parentId ? 'text-xs' : 'text-sm'} ${
                                       snap.combineTargetFor
@@ -1636,6 +1735,7 @@ export function WikiPage() {
                                       {snap.combineTargetFor ? '↳ ' : ''}{entry.title}
                                     </p>
                                   </button>
+                                  <CopyLinkButton onClick={() => copyPermalink(entry.id)} />
                                 </div>
                               )}
                             </Draggable>
@@ -1654,35 +1754,30 @@ export function WikiPage() {
                 <p className="text-center text-xs text-gray-400 dark:text-gray-600 py-10">Nenhum resultado</p>
               ) : (
                 filtered.map(entry => (
-                  <button
+                  <div
                     key={entry.id}
-                    onClick={() => selectEntry(entry.id)}
-                    className={`w-full text-left px-4 py-2.5 border-l-2 transition-colors ${
+                    className={`group flex items-center border-l-2 transition-colors ${
                       selectedId === entry.id
                         ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500'
                         : 'border-transparent hover:bg-white dark:hover:bg-gray-800/60'
                     }`}
                   >
-                    <p className={`text-sm font-medium truncate ${
-                      selectedId === entry.id
-                        ? 'text-amber-700 dark:text-amber-300'
-                        : 'text-gray-700 dark:text-gray-300'
-                    }`}>
-                      {entry.title}
-                    </p>
-                  </button>
+                    <button onClick={() => selectEntry(entry.id)} className="flex-1 min-w-0 text-left pl-4 pr-1 py-2.5">
+                      <p className={`text-sm font-medium truncate ${
+                        selectedId === entry.id
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-gray-700 dark:text-gray-300'
+                      }`}>
+                        {entry.title}
+                      </p>
+                    </button>
+                    <CopyLinkButton onClick={() => copyPermalink(entry.id)} />
+                  </div>
                 ))
               )}
             </nav>
           )}
 
-          {/* Sidebar footer */}
-          <div className="px-4 py-3 border-t border-gray-100 dark:border-gray-800 flex-shrink-0">
-            <button onClick={() => handleNew()}
-              className="w-full flex items-center gap-2 text-xs text-gray-500 dark:text-gray-500 hover:text-amber-600 dark:hover:text-amber-400 transition-colors">
-              <Plus className="w-3.5 h-3.5" /> Nova entrada
-            </button>
-          </div>
         </aside>
 
         {/* ── Right: Content area ── */}
@@ -1702,6 +1797,7 @@ export function WikiPage() {
               onEdit={() => setEditingId(selected.id)}
               onDelete={() => handleDelete(selected.id)}
               onNavigate={id => selectEntry(id)}
+              onCopyLink={() => copyPermalink(selected.id)}
               onRestore={updated => {
                 queryClient.setQueryData(['wiki'], (prev: WikiEntry[] = []) =>
                   prev.map(e => e.id === updated.id ? updated : e)
@@ -1709,6 +1805,15 @@ export function WikiPage() {
                 toast({ title: 'Versão restaurada com sucesso' })
               }}
             />
+          ) : selectedId ? (
+            <div className="flex flex-col items-center justify-center h-full px-6 text-center">
+              <BookText className="w-10 h-10 text-gray-200 dark:text-gray-700 mb-3" />
+              <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Entrada não encontrada</p>
+              <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">Ela pode ter sido excluída, ou o link está incompleto.</p>
+              <button onClick={() => setSelectedId(null)} className="mt-3 text-sm text-amber-600 hover:text-amber-700">
+                Ir para o Índice
+              </button>
+            </div>
           ) : (
             <WikiToc entries={sorted} sections={sections} onSelectEntry={selectEntry} onNew={handleNew} />
           )}
